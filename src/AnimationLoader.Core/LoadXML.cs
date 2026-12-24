@@ -1,7 +1,7 @@
 ﻿//
 // Load XML animation information
 //
-//using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -69,57 +69,13 @@ namespace AnimationLoader
                 .Select(x => x.Root)
                 .Where(x => x?.Element(ManifestRootElement) != null))
             {
-                _animRoot = manifest?.Element(ManifestRootElement);
-
-                _animRootGS = manifest?
-                    .Element(ManifestRootElement)?
-                    .Element(KoikatuAPI.GameProcessName);
-
-                if ((_animRoot is null) && (_animRootGS is null))
+                try
                 {
-                    continue;
+                    count += LoadManifest(manifest, overrideNames, ref logLines);
                 }
-                var guid = manifest?.Element("guid").Value;
-                var version = manifest?.Element("version").Value;
-
-                VersionChecks(manifest);
-
-                // Process elements valid for any game
-                count += ProcessArray(
-                    _animRoot, guid, version, overrideNames, ref logLines);
-                if (_animRootGS is null)
+                catch (Exception ex)
                 {
-                    if (_saveNames)
-                    {
-                        SaveNames(animationNamesDict[guid], guid, true);
-                    }
-                    continue;
-                }
-
-                // Process game specific animations
-                // Not needed from 1.5.3 on.
-                var _animSpecific = _animRoot?.Elements(ManifestGSArrayItem);
-
-                if (_animSpecific is not null)
-                {
-                    foreach (var gameSpecificElement in _animSpecific)
-                    {
-                        if (gameSpecificElement is null)
-                        {
-                            continue;
-                        }
-                        count += ProcessArray(
-                            gameSpecificElement,
-                            guid,
-                            version,
-                            overrideNames,
-                            ref logLines);
-                    }
-                }
-
-                if (_saveNames)
-                {
-                    SaveNames(animationNamesDict[guid], guid, true);
+                    LogManifestError(manifest, ex);
                 }
             }
             if (count > 0)
@@ -137,6 +93,64 @@ namespace AnimationLoader
                     LogLevel.Message | LogLevel.Debug,
                     "0017: No animation manifests found.");
             }
+        }
+
+        /// <summary>
+        /// Load all animations from the manifest of one zipmod
+        /// </summary>
+        /// <returns>Number of animations loaded</returns>
+        private static int LoadManifest(
+            XElement manifest,
+            bool overrideNames,
+            ref StringBuilder logLines)
+        {
+            _animRoot = manifest.Element(ManifestRootElement);
+            _animRootGS = _animRoot.Element(KoikatuAPI.GameProcessName);
+
+            var guid = manifest.Element("guid").Value;
+            var version = manifest.Element("version").Value;
+
+            VersionChecks(manifest);
+
+            // Process elements valid for any game
+            var count = ProcessArray(
+                _animRoot, guid, version, overrideNames, ref logLines);
+
+            // Process game specific animations
+            // Not needed from 1.5.3 on.
+            if (_animRootGS is not null)
+            {
+                foreach (var gameSpecificElement in _animRoot.Elements(ManifestGSArrayItem))
+                {
+                    count += ProcessArray(
+                        gameSpecificElement,
+                        guid,
+                        version,
+                        overrideNames,
+                        ref logLines);
+                }
+            }
+
+            if (_saveNames)
+            {
+                SaveNames(animationNamesDict[guid], guid, true);
+            }
+
+            return count;
+        }
+
+        private static void LogManifestError(XElement manifest, Exception ex)
+        {
+            var guid = manifest.Element("guid")?.Value ?? "N/A";
+            if (!Sideloader.Sideloader.ZipArchives.TryGetValue(guid, out var zipFileName))
+            {
+                zipFileName = "N/A";
+            }
+
+            // XmlSerializer puts the actual reason in the inner exception
+            Log.Level(LogLevel.Error, $"0036: Could not load all animations from " +
+                $"[{zipFileName}] guid={guid}, check its manifest - " +
+                $"{(ex.InnerException ?? ex).Message}");
         }
     }
 }
