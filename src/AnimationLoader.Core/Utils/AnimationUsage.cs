@@ -8,6 +8,8 @@ using System.IO;
 using System.Runtime.Serialization;
 using System.Text;
 
+using BepInEx.Logging;
+
 using static AnimationLoader.SwapAnim;
 
 namespace AnimationLoader
@@ -81,13 +83,23 @@ namespace AnimationLoader
 
         public void Read()
         {
-            if (_fileInfo.Exists)
+            if (!_fileInfo.Exists)
+            {
+                return;
+            }
+
+            try
             {
                 using var fileStream = File.Open(_fileName, FileMode.Open, FileAccess.Read);
                 var tmp = _serializer.ReadObject(fileStream) as AnimationsUseStats;
-                fileStream.Close();
 
-                Stats = tmp?.Stats;
+                Stats = tmp?.Stats ?? [];
+            }
+            catch (Exception ex)
+            {
+                // Not worth stopping the plugin for, only the usage counts are lost
+                Log.Level(LogLevel.Warning, $"0035: Could not read animation usage from " +
+                    $"[{_fileName}], counting starts over - {ex.Message}");
             }
         }
 
